@@ -10,6 +10,9 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 const PAGES = [
   { label: 'Overview', sub: 'OEE tiles and digital twin', href: '/', kw: 'home dashboard landing twin plant division' },
+  { label: 'KPIs', sub: 'TEEP, loss waterfall, alarms, changeovers, heatmap', href: '/kpis', kw: 'teep utilisation heatmap alarm pareto changeover micro stop drift cutting startup gateway waterfall' },
+  { label: 'Machine health', sub: 'Temperature and load trends, repeat alarms, maintenance', href: '/health', kw: 'maintenance temperature load trend anomaly repeat alarm gateway service due' },
+  { label: 'Maintenance & health settings', sub: 'Settings · service intervals, temperature limits', href: '/settings?tab=maint', kw: 'maintenance service interval hours limit temperature' },
   { label: 'Reports', sub: 'Build, run and export reports', href: '/reports', kw: 'report export csv print download' },
   { label: 'Settings', sub: 'Cycle times, shifts, loss codes, lines', href: '/settings', kw: 'configure config' },
   { label: 'Ideal cycle times', sub: 'Settings · per O-number', href: '/settings?tab=cycle', kw: 'standard cycle time product performance onumber' },

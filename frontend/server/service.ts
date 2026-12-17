@@ -1,16 +1,15 @@
 import type { AppConfig, BatchResult, LiveMachine, LiveState, Machine, MachineType, OeeResult, TimelineSeg, Win } from '../shared/types.ts'
 import { getConfig, getObserved, getRejects, mergeObserved } from './config.ts'
 import { IoSense, type LastDP } from './iosense.ts'
+import { aggToResult } from '../shared/agg.ts'
 import { aggregate, computeBatches, computeOee, emptyResult, type OeeInput, type Sample } from '../shared/oee.ts'
+import { HourEngine } from './hours.ts'
+import { S } from './sensors.ts'
+import { HourStore } from './store.ts'
 import { shiftWindow } from '../shared/range.ts'
 import { breakIntervals } from '../shared/time.ts'
 
-/** IOsense sensor map for these CNC controllers (verified against PIPLF_CT_003 / PIPLF_SH_01). */
-export const S = {
-  runState: 'D0', mode: 'D1', estop: 'D3', alarm: 'D4', feed: 'D5', spindle: 'D6', program: 'D7',
-  posX: 'D10', posZ: 'D11', loadX: 'D13', loadZ: 'D14', spindleLoad: 'D15', cycle: 'D20',
-  alarmText: 'D36', batch: 'D39', total: 'D40', tempSpindle: 'D66', status: 'Status',
-} as const
+export { S } from './sensors.ts'
 const LIVE_SENSORS = Object.values(S)
 const OFFLINE_AFTER_S = 120
 
@@ -77,6 +76,8 @@ export function toLive(id: string, dp: LastDP, now: number): LiveMachine {
     spindleSpeed: num(dp[S.spindle]), feedRate: num(dp[S.feed]),
     posX: num(dp[S.posX]), posZ: num(dp[S.posZ]), loadX: num(dp[S.loadX]), loadZ: num(dp[S.loadZ]),
     spindleLoad: num(dp[S.spindleLoad]), cycleTime: num(dp[S.cycle]), tempSpindle: num(dp[S.tempSpindle]),
+    partsRequired: num(dp[S.partsRequired]), tempServo1: num(dp[S.tempServo1]), tempServo2: num(dp[S.tempServo2]), tempPulse1: num(dp[S.tempPulse1]), tempPulse2: num(dp[S.tempPulse2]),
+    rssi: num(dp[S.rssi]), counterPower: num(dp[S.counterPower]), counterOperating: num(dp[S.counterOperating]), counterCutting: num(dp[S.counterCutting]),
     lastSeen, ageSec,
   }
 }
@@ -90,13 +91,23 @@ export interface MachineCompute {
 
 export class Service {
   private io: IoSense
-  private limiter = new Limiter(32)
+  private limiter = new Limiter(48)
   private machinesP: Promise<Machine[]> | null = null
   private machinesAt = 0
   private liveCache = new TtlCache<LiveMachine[]>(4)
   private oeeCache = new TtlCache<MachineCompute>(6000)
 
-  constructor(io: IoSense) { this.io = io }
+  readonly store = new HourStore()
+  readonly hours: HourEngine
+
+  constructor(io: IoSense) {
+    this.io = io
+    this.hours = new HourEngine({
+      io, limiter: this.limiter, firstSeen: (id) => this.firstSeen(id), store: this.store,
+      machineIds: async () => (await this.machines()).map((m) => m.id),
+      activeIds: () => (this.liveLast ? this.liveLast.filter((l) => l.lastSeen !== null && Date.now() - l.lastSeen < 24 * 3_600_000).map((l) => l.id) : null),
+    })
+  }
 
   async machines(): Promise<Machine[]> {
     if (!this.machinesP || Date.now() - this.machinesAt > 10 * 60_000) {
@@ -208,9 +219,16 @@ export class Service {
     })
   }
 
+  /** OEE for one machine over any window: stored hours + live edges (fast), with current standards and rejects applied. */
+  async oeeResult(id: string, win: Win): Promise<OeeResult> {
+    const cfg = getConfig()
+    const agg = await this.hours.rangeAgg(id, win)
+    return aggToResult(agg, { cfg, observed: getObserved(), rejects: this.rejectsFor(id, win, cfg), start: win.start, end: win.end })
+  }
+
   async scopeOee(ids: string[], win: Win): Promise<{ id: string; result: OeeResult }[]> {
     return Promise.all(ids.map(async (id) => {
-      try { return { id, result: (await this.machineOee(id, win)).result } }
+      try { return { id, result: await this.oeeResult(id, win) } }
       catch { return { id, result: { ...aggregate([], win.start, win.end), machines: 0 } } }
     }))
   }

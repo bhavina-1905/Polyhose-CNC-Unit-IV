@@ -1,20 +1,20 @@
 .shell { min-height: 100%; display: flex; flex-direction: column; }
 .topbar {
-  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 18px; padding: 0 22px; height: var(--topbar-h);
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; padding: 0 20px; height: var(--topbar-h);
   background: rgb(255 255 255 / 94%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
 }
 .brand img { display: block; height: 32px; width: auto; max-width: none; }
 .topbar > .brand, .topbar > .unit, .topbar > nav { flex: none; }
 .topbar > .grow { min-width: 0; }
-.unit { display: flex; flex-direction: column; gap: 3px; padding-left: 16px; border-left: 1px solid var(--line); white-space: nowrap; }
+.unit { display: flex; flex-direction: column; gap: 3px; padding-left: 12px; border-left: 1px solid var(--line); white-space: nowrap; }
 .unit strong { font: 600 15px/1 var(--font-display); }
 .topbar nav { display: flex; gap: 2px; }
-.topbar nav a { padding: 8px 13px; border-radius: 9px; font-weight: 500; color: var(--ink-2); transition: background .15s; }
+.topbar nav a { padding: 8px 10px; border-radius: 9px; font-weight: 500; color: var(--ink-2); transition: background .15s; }
 .topbar nav a:hover { background: var(--brand-50); }
 .topbar nav a.on { background: var(--brand); color: #fff; }
 
 /* universal search */
-.search { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 38px; flex: 0 1 230px; min-width: 130px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); }
+.search { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 38px; flex: 0 1 190px; min-width: 120px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); }
 .search:focus-within { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-100); }
 .search input { flex: 1; border: 0; outline: 0; padding: 0; background: transparent; min-width: 0; color: var(--ink); }
 .search input:focus { outline: 0; }
@@ -186,3 +186,6 @@
 .topbar > .btn { flex: none; white-space: nowrap; padding: 8px 12px; }
 /* keep the full date range readable: drop the "Duration:" word before cropping the dates */
 @media (max-width: 1560px) { .rp-dur { display: none; } }
+
+.kgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+@media print { .topbar, .no-print { display: none !important; } }

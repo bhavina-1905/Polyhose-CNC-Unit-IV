@@ -1,9 +1,12 @@
+import { gzipSync } from 'node:zlib'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { MachineDetail, MetaResponse, OeeResult, ReportRow, WindowInfo } from '../shared/types.ts'
 import { MAX_RANGE_MS, RANGE_IDS, resolveRange, type RangeId } from '../shared/range.ts'
-import { getConfig, saveConfig, setRejects } from './config.ts'
+import { getConfig, markServiced, saveConfig, setRejects } from './config.ts'
 import { IoSense, type IoSenseEnv } from './iosense.ts'
 import { aggregate } from '../shared/oee.ts'
+import { buildHealth, buildHealthSeries } from './health.ts'
+import { buildKpis } from './kpi.ts'
 import { dsFor, Service } from './service.ts'
 import { addDays, currentShift, epochToLocalDate, resolveWindow, shiftBounds } from '../shared/time.ts'
 
@@ -17,12 +20,18 @@ class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
-function send(res: ServerResponse, status: number, body: unknown): void {
+function send(res: ServerResponse, status: number, body: unknown, req?: IncomingMessage): void {
   const json = JSON.stringify(body)
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  if (json.length > 1500 && /\bgzip\b/.test(String(req?.headers['accept-encoding'] ?? ''))) {
+    const z = gzipSync(json)
+    res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Vary', 'Accept-Encoding'); res.setHeader('Content-Length', z.length)
+    res.end(z)
+    return
+  }
   res.end(json)
 }
 
@@ -132,7 +141,7 @@ export function createApi(env: IoSenseEnv) {
       return {
         window: win,
         total: aggregate(active.map((p) => p.result), win.start, win.end),
-        machines: per.map((p) => ({ id: p.id, oee: p.result, inactive: inactive.has(p.id) })),
+        machines: per.map((p) => ({ id: p.id, oee: { ...p.result, programs: [], losses: [] }, inactive: inactive.has(p.id) })), // slim rows keep the payload small
         groups,
         inactiveCount: inactive.size,
       }
@@ -144,19 +153,55 @@ export function createApi(env: IoSenseEnv) {
       const machine = (await svc.machines()).find((m) => m.id === id)
       if (!machine) throw new HttpError(404, 'machine not found')
       const win = await windowFrom(q)
-      const { result, timeline, partEvents, batches } = await svc.machineOee(id, win, { detail: true })
-      // bucket parts so the chart has at most ~48 bars whatever the range
       const H = 3_600_000, D = 24 * H
       const span = win.end - win.start
+      // OEE always comes from the hour engine (same numbers as every other view); minute-level detail only for short ranges
+      const detail = span <= 36 * H
+      const [result, raw, long] = await Promise.all([
+        svc.oeeResult(id, win),
+        detail ? svc.machineOee(id, win, { detail: true }) : Promise.resolve(null),
+        detail ? Promise.resolve(null) : svc.hours.rangeParts(id, win),
+      ])
+      // bucket parts so the chart has at most ~48 bars whatever the range
       const bucketMs = [H, 2 * H, 3 * H, 6 * H, 12 * H, D, 2 * D, 7 * D, 14 * D, 30 * D].find((b) => span / b <= 48) ?? 30 * D
       const origin = bucketMs >= D ? Math.floor((win.start + getConfig().utcOffsetMinutes * 60_000) / D) * D - getConfig().utcOffsetMinutes * 60_000 : win.start
       const n = Math.max(1, Math.ceil((win.end - origin) / bucketMs))
       const partBuckets = Array.from({ length: n }, (_, i) => ({ t: origin + i * bucketMs, parts: 0 }))
-      for (const e of partEvents) partBuckets[Math.min(n - 1, Math.max(0, Math.floor((e.t - origin) / bucketMs)))].parts += e.qty
-      const body: MachineDetail = { machine, oee: result, timeline: span <= 36 * H ? timeline : [], partBuckets, bucketMs, batches }
+      const put = (t: number, qty: number) => { partBuckets[Math.min(n - 1, Math.max(0, Math.floor((t - origin) / bucketMs)))].parts += qty }
+      for (const e of raw?.partEvents ?? []) put(e.t, e.qty)
+      if (long) { if (long.lead) put(win.start, long.lead.parts); for (const r of long.rows) put(r.hour, r.agg.parts); if (long.trail) put(win.end - 1, long.trail.parts) }
+      const body: MachineDetail = { machine, oee: result, timeline: raw?.timeline ?? [], partBuckets, bucketMs, batches: raw?.batches ?? [] }
       return { ...body, window: { ...win, sampleSec: dsFor(win, true) } }
     }
 
+    if (method === 'GET' && path === '/kpis') {
+      const win = await windowFrom(q)
+      const ids = await scopeIds(q.get('scope') ?? 'all')
+      return buildKpis(svc, ids, win, getConfig())
+    }
+    if (method === 'GET' && path === '/store') return { ...svc.store.stats(), warmHours: svc.hours.warmHours }
+    if (method === 'GET' && path === '/health') return buildHealth(svc, getConfig())
+    if (method === 'GET' && path === '/health/series') {
+      const id = q.get('id') ?? ''
+      if (!MACHINE.test(id)) throw new HttpError(400, 'bad machine id')
+      return buildHealthSeries(svc, id, Number(q.get('hours') ?? 72))
+    }
+    if (method === 'POST' && path === '/maintenance/service') {
+      const b = (await readBody(req)) as { taskId?: string }
+      const cfg = getConfig()
+      const task = cfg.maintenance.find((t) => t.id === b.taskId)
+      if (!task) throw new HttpError(400, 'unknown task')
+      const types = new Map((await svc.machines()).map((m) => [m.id, m.type]))
+      const base: Record<string, number> = {}
+      for (const l of await svc.live()) {
+        if (task.scope !== 'all' && types.get(l.id) !== task.scope) continue
+        const c = task.counter === 'cutting' ? l.counterCutting : task.counter === 'operating' ? l.counterOperating : l.counterPower
+        if (c !== null && l.state !== 'offline') base[l.id] = c
+      }
+      if (!Object.keys(base).length) throw new HttpError(503, 'No machine hour-meters could be read right now')
+      markServiced(task.id, base)
+      return { ok: true, machines: Object.keys(base).length }
+    }
     if (method === 'GET' && path === '/config') return getConfig()
     if (method === 'PUT' && path === '/config') return saveConfig(await readBody(req))
     if (method === 'POST' && path === '/rejects') {
@@ -185,7 +230,7 @@ export function createApi(env: IoSenseEnv) {
         if (win.end <= win.start) continue
         for (const id of ids) {
           const m = ms.find((x) => x.id === id)!
-          jobs.push(svc.machineOee(id, win).then((r) => { rows.push({ machine: m.name, type: m.type, date, shift: sh, oee: r.result }) }, () => {}))
+          jobs.push(svc.oeeResult(id, win).then((r) => { rows.push({ machine: m.name, type: m.type, date, shift: sh, oee: r }) }, () => {}))
         }
       }
       await Promise.all(jobs)
@@ -205,7 +250,7 @@ export function createApi(env: IoSenseEnv) {
         if ((origin && new URL(origin).host !== req.headers.host) || req.headers['x-polyhose'] !== '1')
           throw new HttpError(403, 'forbidden')
       }
-      send(res, 200, await route(method, url.pathname.replace(/\/+$/, '') || '/', url.searchParams, req))
+      send(res, 200, await route(method, url.pathname.replace(/\/+$/, '') || '/', url.searchParams, req), req)
     } catch (e) {
       const status = e instanceof HttpError ? e.status : e instanceof Error && /^(invalid|bad|shifts|breaks|program|lossCodes|lossCodeSensor|lines|gapSeconds)/.test(e.message) ? 400 : 502
       // Only the message is logged/returned: never the error object (axios errors carry request headers).

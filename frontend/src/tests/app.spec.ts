@@ -201,6 +201,86 @@ test.describe('Polyhose Unit IV app (real IOsense data)', () => {
     await expect(page.locator('.ctile .tile-icon svg')).toHaveCount(3)
   })
 
+  test('KPIs tab renders every KPI card with real data and follows the date picker', async ({ page }) => {
+    const w = watch(page)
+    await page.goto('/#/kpis')
+    await expect(page.getByRole('heading', { name: 'TEEP' })).toBeVisible({ timeout: 150_000 })
+    for (const h of ['Where the time went', 'Utilisation by hour', 'Parts produced', 'Job progress', 'Alarms', 'Feed holds and micro-stops', 'Changeovers', 'Load / unload time', 'Cutting efficiency', 'Cycle-time drift', 'Shift start-up', 'Data connection', 'Energy per part'])
+      await expect(page.getByRole('heading', { name: h })).toBeVisible()
+    // real alarm messages from the machines, a loss waterfall that ends in fully productive time
+    await expect(page.getByText(/Fully productive time/)).toBeVisible()
+    await expect(page.locator('main').getByText(/\d{4} .*(ALARM|TRIP|STOCK|EMERGENCY|OVERTRAVEL)/i).first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+    await page.screenshot({ path: `${SHOTS}/kpis.png`, fullPage: true })
+    await page.locator('.rp-trigger').click()
+    await page.locator('.rp-presets').getByRole('button', { name: 'Yesterday' }).click()
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page).toHaveURL(/r=yesterday/)
+    await expect(page.getByRole('heading', { name: 'TEEP' })).toBeVisible({ timeout: 150_000 })
+    expect(w.errors).toEqual([])
+    expect([...w.external]).toEqual([])
+  })
+
+  test('Health tab lists machines with reasons, filters, and opens a trend drawer', async ({ page }) => {
+    const w = watch(page)
+    await page.goto('/#/health')
+    await expect(page.getByRole('heading', { name: 'Machine health' })).toBeVisible()
+    const rows = page.locator('tbody tr[aria-label$="details"]')
+    await expect(rows.first()).toBeVisible({ timeout: 180_000 })
+    await expect(page.getByRole('button', { name: /^All \d+/ })).toBeVisible()
+    const all = await rows.count()
+    await page.getByRole('button', { name: /Needs attention/ }).click()
+    expect(await rows.count()).toBeLessThanOrEqual(all)
+    await page.getByRole('button', { name: /^All/ }).click()
+    await rows.first().click()
+    const dlg = page.getByRole('dialog')
+    await expect(dlg).toBeVisible()
+    await expect(dlg.getByText('Last 72 hours (hourly averages)')).toBeVisible({ timeout: 60_000 })
+    await expect(dlg.getByText('Spindle motor temperature')).toBeVisible()
+    await page.screenshot({ path: `${SHOTS}/health.png` })
+    await dlg.getByRole('button', { name: 'Close' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(w.errors).toEqual([])
+  })
+
+  test('maintenance task: add, save, mark serviced from the machine hour meters, see it on Health, then restore', async ({ page, request }) => {
+    const before = await (await request.get('/api/config')).json()
+    try {
+      await page.goto('/#/settings?tab=maint')
+      await expect(page.getByRole('heading', { name: 'Service intervals' })).toBeVisible()
+      await page.getByRole('button', { name: '+ Add task' }).click()
+      await page.getByLabel('Task name').last().fill('Spindle lubrication')
+      await page.getByLabel('Interval in hours').last().fill('500')
+      await page.getByRole('button', { name: 'Save changes' }).click()
+      await expect(page.getByText(/Saved\./)).toBeVisible()
+      await page.getByRole('button', { name: 'Mark serviced now' }).last().click()
+      await expect(page.getByText(/Recorded for \d+ machines/)).toBeVisible({ timeout: 90_000 })
+      await page.goto('/#/health')
+      await expect(page.locator('tbody tr[aria-label$="details"]').first()).toBeVisible({ timeout: 120_000 })
+      const cfg = await (await request.get('/api/config')).json()
+      const t = cfg.maintenance.find((x: { name: string }) => x.name === 'Spindle lubrication')
+      expect(Object.keys(t.baselines).length).toBeGreaterThan(5)
+      expect(t.servicedAt).toBeGreaterThan(0)
+    } finally {
+      await request.put('/api/config', { data: { maintenance: before.maintenance, health: before.health }, headers: { 'X-Polyhose': '1' } })
+    }
+  })
+
+  test('speed: repeat views come from stored hours (fleet OEE, KPIs, health all under 1.5 s)', async ({ request }) => {
+    for (const p of ['/api/oee?r=current-shift&scope=all', '/api/kpis?r=current-shift&scope=all', '/api/health']) {
+      const first = await request.get(p, { timeout: 240_000 })
+      expect(first.ok(), p).toBe(true)
+      const t0 = Date.now()
+      const again = await request.get(p)
+      const ms = Date.now() - t0
+      expect(again.ok(), p).toBe(true)
+      expect(ms, `${p} took ${ms} ms`).toBeLessThan(1500)
+    }
+    const st = await (await request.get('/api/store')).json()
+    expect(st.rows).toBeGreaterThan(100)
+    expect(st.machines).toBeGreaterThan(20)
+  })
+
   test('a standard cycle time replaces the provisional "fastest observed" one, then restores', async ({ page, request }) => {
     const before = await (await request.get('/api/config')).json()
     try {

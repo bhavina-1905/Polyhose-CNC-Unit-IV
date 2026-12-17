@@ -6,7 +6,9 @@ import { api, usePoll } from './lib/api.ts'
 import { LiveCtx } from './lib/live.tsx'
 import { MetaCtx } from './lib/meta.tsx'
 import { href, selectionFrom, useRoute } from './lib/router.ts'
+import { HealthPage } from './pages/HealthPage.tsx'
 import { KpiPage } from './pages/KpiPage.tsx'
+import { KpisPage } from './pages/KpisPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { MachinePage } from './pages/MachinePage.tsx'
 import { Overview } from './pages/Overview.tsx'
@@ -16,6 +18,8 @@ import './App.css'
 
 const NAV = [
   { path: '/', label: 'Overview' },
+  { path: '/kpis', label: 'KPIs' },
+  { path: '/health', label: 'Health' },
   { path: '/reports', label: 'Reports' },
   { path: '/settings', label: 'Settings' },
 ]
@@ -49,7 +53,7 @@ export default function App() {
   const path = route.path
   const active = path.startsWith('/machine') || path.startsWith('/kpi') ? '/' : '/' + (path.split('/')[1] ?? '')
   const sel = selectionFrom(route.params)
-  const dataPage = path === '/' || path.startsWith('/machine/') || path.startsWith('/kpi/')
+  const dataPage = path === '/' || path.startsWith('/machine/') || path.startsWith('/kpi/') || path === '/kpis'
 
   return (
     <div className="shell">
@@ -87,6 +91,8 @@ export default function App() {
             <LiveCtx.Provider value={{ data: live.data, error: live.error }}>
               {path.startsWith('/machine/') ? <MachinePage id={decodeURIComponent(path.slice(9))} params={route.params} />
                 : path.startsWith('/kpi/') ? <KpiPage kpi={path.slice(5)} params={route.params} />
+                : path === '/kpis' ? <KpisPage params={route.params} />
+                : path === '/health' ? <HealthPage />
                 : path === '/reports' ? <ReportsPage />
                 : path === '/settings' ? <SettingsPage onSaved={() => setAttempt((a) => a + 1)} />
                 : <Overview params={route.params} />}

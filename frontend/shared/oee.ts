@@ -13,7 +13,7 @@
 //   Availability = run time / planned production time      run time = seconds with D0 = 3 only
 //   Performance  = (ideal cycle time x parts) / run time   parts = steps of D40, ideal per program and cycle type
 //   Quality      = good parts / parts produced             100% until rejects are entered
-import type { AppConfig, BatchResult, LossSlice, OeeResult, ProgramStat, TimelineKind, TimelineSeg } from './types.ts'
+import type { AppConfig, BatchResult, LossSlice, OeeResult, ProgAgg, ProgramStat, TimelineKind, TimelineSeg } from './types.ts'
 
 export interface Sample {
   t: number // epoch ms
@@ -40,6 +40,7 @@ export interface OeeInput {
   observed?: Observed
   sampleSec?: number // sampling interval of the series (10 for a shift, larger for long ranges)
   rejects: number | null
+  continuedAtStart?: boolean // window starts inside a stop that began earlier: do not count that stop again
 }
 
 export interface PartEvent {
@@ -54,6 +55,7 @@ export interface OeeOutput {
   timeline: TimelineSeg[]
   partEvents: PartEvent[]
   observedUpdates: Observed
+  cycleStats: Record<string, ProgAgg>
 }
 
 interface Seg {
@@ -202,8 +204,8 @@ export function computeOee(input: OeeInput): OeeOutput {
   const timeline: TimelineSeg[] = []
   const codeName = new Map(cfg.lossCodes.map((l) => [l.code, l]))
 
-  let episodeMs = 0, episodes = 0, episodeTotal = 0
-  const closeEpisode = () => { if (episodeMs >= MIN_STOP_MS) { episodes++; episodeTotal += episodeMs } episodeMs = 0 }
+  let episodeMs = 0, episodes = 0, episodeTotal = 0, episodeAtStart = false
+  const closeEpisode = () => { if (episodeMs >= MIN_STOP_MS) { if (!(episodeAtStart && input.continuedAtStart)) episodes++; episodeTotal += episodeMs } episodeMs = 0; episodeAtStart = false }
 
   for (const g of segs) {
     const live = g.state !== null
@@ -227,7 +229,7 @@ export function computeOee(input: OeeInput): OeeOutput {
     if (last && last.kind === kind && last.program === program && last.e === g.s) last.e = g.e
     else timeline.push({ s: g.s, e: g.e, kind, program })
 
-    if (kind === 'stop' || kind === 'alarm' || kind === 'estop' || kind === 'restart' || kind === 'nodata') episodeMs += g.e - g.s
+    if (kind === 'stop' || kind === 'alarm' || kind === 'estop' || kind === 'restart' || kind === 'nodata') { if (episodeMs === 0) episodeAtStart = g.s <= start; episodeMs += g.e - g.s }
     else closeEpisode()
     if (kind === 'restart') r.restarts++
 
@@ -305,6 +307,7 @@ export function computeOee(input: OeeInput): OeeOutput {
   const progs = new Set<string>([...progRun.keys(), ...events.map((e) => e.program)])
   const stats: ProgramStat[] = []
   const observedUpdates: Observed = {}
+  const cycleStats: Record<string, ProgAgg> = {}
   let slowMs = 0
   for (const key of progs) {
     const evs = events.filter((e) => e.program === key)
@@ -347,9 +350,9 @@ export function computeOee(input: OeeInput): OeeOutput {
       cycleSumSec: sum, cycleN: fullC.length,
       actualCtSec: fullC.length ? sum / fullC.length : parts > 0 ? runMs / parts / 1000 : null,
     })
+    cycleStats[key] = { runMs, parts, cycles: cycles.map((c) => Math.round(c / 100) / 10) }
     r.fullCycles += fullC.length
     r.shortCycles += shortC.length
-    void shortParts
   }
   r.programs = stats.sort((a, b) => b.runMs - a.runMs)
   r.slowMs = slowMs
@@ -367,7 +370,7 @@ export function computeOee(input: OeeInput): OeeOutput {
   r.oee = r.availability !== null && r.performance !== null && r.quality !== null ? r.availability * r.performance * r.quality : null
   r.losses = [...lossMs.values()].filter((l) => l.ms > 0).sort((a, b) => b.ms - a.ms)
   r.machines = 1
-  return { result: r, timeline, partEvents: events, observedUpdates }
+  return { result: r, timeline, partEvents: events, observedUpdates, cycleStats }
 }
 
 /** Split the window at every manual reset of D39 (count drops) and work out A, P, Q and OEE for each batch. */

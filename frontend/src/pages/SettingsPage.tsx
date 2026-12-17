@@ -10,11 +10,25 @@ const TABS = [
   { id: 'shifts', label: 'Shifts & breaks' },
   { id: 'loss', label: 'Loss codes' },
   { id: 'lines', label: 'Lines' },
+  { id: 'maint', label: 'Maintenance & health' },
   { id: 'data', label: 'Data rules' },
 ]
 
+function StoreInfo() {
+  const st = usePoll<{ rows: number; machines: number; from: number | null; to: number | null; warmHours: number }>('/store', 0)
+  const { config } = useMeta()
+  const d = st.data
+  const fmt = (ms: number | null) => (ms === null ? '—' : new Date(ms + config.utcOffsetMinutes * 60_000).toISOString().slice(0, 16).replace('T', ' '))
+  return (
+    <div className="note" style={{ background: '#eef7f0', borderColor: '#cfe6d6', color: '#245c38' }}>
+      <b>Stored history (makes screens open fast).</b> {d ? <>{num(d.rows)} machine-hours for {d.machines} machines, {fmt(d.from)} to {fmt(d.to)}. While the app is in use, the last {d.warmHours} hours are kept ready automatically. Older periods are built the first time you open them, then saved.</> : 'Loading…'}
+    </div>
+  )
+}
+
 export function SettingsPage({ onSaved }: { onSaved: () => void }) {
   const { config: saved, machines } = useMeta()
+  const saved_ = saved
   const route = useRoute()
   const tab = route.params.get('tab') ?? 'cycle'
   const [cfg, setCfg] = useState<AppConfig>(saved)
@@ -184,8 +198,54 @@ export function SettingsPage({ onSaved }: { onSaved: () => void }) {
         </section>
       )}
 
+      {tab === 'maint' && (
+        <div className="stack">
+          <section className="card pad stack">
+            <h2 style={{ fontSize: 19 }}>Service intervals</h2>
+            <p className="muted" style={{ margin: 0 }}>Each task counts machine hours from the machine’s own hour meter (cutting, operating or power-on time). Press “Mark serviced now” when the work is done: the current meter readings become the starting point.</p>
+            <table className="table">
+              <thead><tr><th>Task</th><th>Machines</th><th>Counts</th><th className="num">Every (hours)</th><th>Last serviced</th><th /></tr></thead>
+              <tbody>
+                {cfg.maintenance.map((t, i) => {
+                  const saved = saved_.maintenance.find((x) => x.id === t.id)
+                  const set = (patch: Partial<typeof t>) => setCfg({ ...cfg, maintenance: cfg.maintenance.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+                  return (
+                    <tr key={t.id}>
+                      <td><input aria-label="Task name" value={t.name} onChange={(e) => set({ name: e.target.value })} style={{ width: '100%' }} /></td>
+                      <td><select aria-label="Machines" value={t.scope} onChange={(e) => set({ scope: e.target.value as typeof t.scope })}><option value="all">All</option><option value="CT">CT</option><option value="SH">SH</option></select></td>
+                      <td><select aria-label="Hour meter" value={t.counter} onChange={(e) => set({ counter: e.target.value as typeof t.counter })}><option value="cutting">Cutting time</option><option value="operating">Operating time</option><option value="power">Power-on time</option></select></td>
+                      <td className="num"><input aria-label="Interval in hours" type="number" min={1} value={t.everyHours} onChange={(e) => set({ everyHours: Number(e.target.value) })} style={{ width: 100, textAlign: 'right' }} /></td>
+                      <td className="muted">{saved?.servicedAt ? new Date(saved.servicedAt + saved_.utcOffsetMinutes * 60_000).toISOString().slice(0, 16).replace('T', ' ') : 'never'}{saved?.servicedAt ? ` · ${Object.keys(saved.baselines).length} machines` : ''}</td>
+                      <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                        <button className="btn" disabled={!saved || dirty} title={!saved || dirty ? 'Save the task first' : 'Record the current hour-meter readings as service done'} onClick={async () => {
+                          setMsg(null)
+                          try { const r = await api<{ machines: number }>('/maintenance/service', { method: 'POST', body: { taskId: t.id } }); setMsg({ ok: true, text: `Recorded for ${r.machines} machines.` }); onSaved() }
+                          catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'Failed' }) }
+                        }}>Mark serviced now</button>
+                        <button className="btn ghost" aria-label="Remove task" onClick={() => setCfg({ ...cfg, maintenance: cfg.maintenance.filter((_, j) => j !== i) })}>✕</button>
+                      </td>
+                    </tr>
+                  )
+                })}
+                {cfg.maintenance.length === 0 && <tr><td colSpan={6} className="muted">No tasks yet. Examples: spindle lubrication every 500 cutting hours, coolant change every 2000 operating hours.</td></tr>}
+              </tbody>
+            </table>
+            <div><button className="btn" onClick={() => setCfg({ ...cfg, maintenance: [...cfg.maintenance, { id: `m${Date.now().toString(36)}`, name: 'New task', scope: 'all', counter: 'cutting', everyHours: 500, servicedAt: null, baselines: {} }] })}>+ Add task</button></div>
+          </section>
+          <section className="card pad stack" style={{ maxWidth: 720 }}>
+            <h2 style={{ fontSize: 19 }}>Fixed limits (optional)</h2>
+            <p className="muted" style={{ margin: 0 }}>Trends are always checked against each machine’s own history. Add fixed limits if the machine maker gives them; leave empty to skip.</p>
+            <label className="row" style={{ gap: 10 }}>Motor temperature warning <input aria-label="Temperature warning" type="number" min={1} placeholder="e.g. 70" value={cfg.health.tempWarnC ?? ''} style={{ width: 90 }} onChange={(e) => setCfg({ ...cfg, health: { ...cfg.health, tempWarnC: e.target.value === '' ? null : Number(e.target.value) } })} /> °C</label>
+            <label className="row" style={{ gap: 10 }}>Motor temperature critical <input aria-label="Temperature critical" type="number" min={1} placeholder="e.g. 85" value={cfg.health.tempCritC ?? ''} style={{ width: 90 }} onChange={(e) => setCfg({ ...cfg, health: { ...cfg.health, tempCritC: e.target.value === '' ? null : Number(e.target.value) } })} /> °C</label>
+            <label className="row" style={{ gap: 10 }}>Flag a machine when the same alarm repeats <input aria-label="Repeat alarm count" type="number" min={2} value={cfg.health.repeatAlarmN} style={{ width: 80 }} onChange={(e) => setCfg({ ...cfg, health: { ...cfg.health, repeatAlarmN: Number(e.target.value) } })} /> times in 24 h (needs attention at 4× that)</label>
+            <label className="row" style={{ gap: 10 }}>Spindle load warning (3 h average) <input aria-label="Load warning" type="number" min={1} placeholder="e.g. 80" value={cfg.health.loadWarnPct ?? ''} style={{ width: 90 }} onChange={(e) => setCfg({ ...cfg, health: { ...cfg.health, loadWarnPct: e.target.value === '' ? null : Number(e.target.value) } })} /> %</label>
+          </section>
+        </div>
+      )}
+
       {tab === 'data' && (
         <section className="card pad stack" style={{ maxWidth: 640 }}>
+          <StoreInfo />
           <h2 style={{ fontSize: 19 }}>Power outage & data gaps</h2>
           <p className="muted" style={{ margin: 0 }}>When a machine stops sending data (power outage), the gap is shown as “No data”.</p>
           <label className="row" style={{ gap: 10 }}>Treat a silence longer than <input type="number" min={10} max={3600} value={cfg.gapSeconds} style={{ width: 90 }} onChange={(e) => setCfg({ ...cfg, gapSeconds: Number(e.target.value) })} /> seconds as an outage</label>

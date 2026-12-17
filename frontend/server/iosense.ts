@@ -2,6 +2,7 @@
 // or returned to the browser. Only GET-style data reads are exposed; no write endpoint is called.
 import { login } from '../node_modules/iosense-sdk/dist/connectors/login_manager.js'
 import { DeviceAccess } from '../node_modules/iosense-sdk/dist/connectors/DeviceAccess.js'
+import type { TextSample } from '../shared/agg.ts'
 import type { Sample } from '../shared/oee.ts'
 
 export interface IoSenseEnv {
@@ -78,6 +79,15 @@ export class IoSense {
     const res = await this.read((da) => da.getLastDP({ devID, sensors }))
     const body = res as unknown as { data?: { data?: LastDP } & LastDP }
     return (body.data?.data ?? {}) as LastDP
+  }
+
+  /** Text series (alarm messages), ascending. */
+  async seriesText(devID: string, sensor: string, start: number, end: number): Promise<TextSample[]> {
+    const res = await this.read((da) => da.getDataByTimeRange(devID, sensor, start, end))
+    const pts = ((res as unknown as { data?: { time: string; value: unknown }[][] }).data?.[0] ?? [])
+    const out: TextSample[] = []
+    for (const p of pts) { const t = Date.parse(p.time); if (Number.isFinite(t)) out.push({ t, s: String(p.value ?? '') }) }
+    return out.sort((a, b) => a.t - b.t)
   }
 
   /** Time series for one sensor, ascending. downSample (s) thins the data server-side. */

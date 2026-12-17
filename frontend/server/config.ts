@@ -43,6 +43,8 @@ export function defaultConfig(): AppConfig {
     lines: [],
     gapSeconds: 60,
     excludeOutageFromPlanned: false,
+    maintenance: [],
+    health: { tempWarnC: null, tempCritC: null, loadWarnPct: null, repeatAlarmN: 10 },
   }
 }
 
@@ -65,7 +67,11 @@ function writeJson(file: string, value: unknown): void {
 let cached: AppConfig | null = null
 
 export function getConfig(): AppConfig {
-  if (!cached) cached = { ...defaultConfig(), ...readJson<Partial<AppConfig>>(CONFIG_FILE, {}) }
+  if (!cached) {
+    const d = defaultConfig()
+    const f = readJson<Partial<AppConfig>>(CONFIG_FILE, {})
+    cached = { ...d, ...f, health: { ...d.health, ...(f.health ?? {}) }, maintenance: f.maintenance ?? d.maintenance }
+  }
   return cached
 }
 
@@ -126,7 +132,37 @@ export function saveConfig(input: unknown): AppConfig {
     next.gapSeconds = g
   }
   if (c.excludeOutageFromPlanned !== undefined) next.excludeOutageFromPlanned = Boolean(c.excludeOutageFromPlanned)
+  if (c.maintenance) {
+    if (!Array.isArray(c.maintenance) || c.maintenance.length > 30) throw new Error('maintenance: max 30 tasks')
+    next.maintenance = c.maintenance.map((t, i) => {
+      const hrs = Number(t.everyHours)
+      if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 100000) throw new Error('maintenance: interval must be 1-100000 hours')
+      const old = base.maintenance.find((x) => x.id === t.id)
+      return {
+        id: String(t.id || `m${i}`).slice(0, 24), name: String(t.name).slice(0, 60),
+        scope: t.scope === 'CT' || t.scope === 'SH' ? t.scope : 'all',
+        counter: t.counter === 'operating' || t.counter === 'power' ? t.counter : 'cutting',
+        everyHours: hrs,
+        servicedAt: old?.servicedAt ?? null, baselines: old?.baselines ?? {}, // only "mark serviced" may change these
+      }
+    })
+  }
+  if (c.health) {
+    const lim = (v: unknown, max: number): number | null => { if (v === null || v === undefined || v === '') return null; const n = Number(v); if (!Number.isFinite(n) || n <= 0 || n > max) throw new Error('health: limits must be positive numbers'); return n }
+    next.health = { tempWarnC: lim(c.health.tempWarnC, 300), tempCritC: lim(c.health.tempCritC, 300), loadWarnPct: lim(c.health.loadWarnPct, 500), repeatAlarmN: Math.round(lim(c.health.repeatAlarmN ?? 10, 1000) ?? 10) }
+  }
 
+  writeJson(CONFIG_FILE, next)
+  cached = next
+  return next
+}
+
+/** Record "serviced now": remembers each machine's hour-meter reading so hours since service can be counted. */
+export function markServiced(taskId: string, baselines: Record<string, number>): AppConfig {
+  const cfg = getConfig()
+  const t = cfg.maintenance.find((x) => x.id === taskId)
+  if (!t) throw new Error('bad task')
+  const next: AppConfig = { ...cfg, maintenance: cfg.maintenance.map((x) => (x.id === taskId ? { ...x, servicedAt: Date.now(), baselines: { ...x.baselines, ...baselines } } : x)) }
   writeJson(CONFIG_FILE, next)
   cached = next
   return next
