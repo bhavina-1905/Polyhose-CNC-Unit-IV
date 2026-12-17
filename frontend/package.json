@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --experimental-strip-types --no-warnings --test server/oee.test.ts server/auth.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test server/oee.test.ts server/auth.test.ts server/api.test.ts",
     "test:e2e": "playwright test",
     "preview": "vite preview",
     "start": "node --experimental-strip-types --no-warnings server/main.ts"

@@ -211,7 +211,9 @@ export function createApi(env: IoSenseEnv) {
       // Only the message is logged/returned: never the error object (axios errors carry request headers).
       const msg = e instanceof Error ? e.message : 'error'
       if (status >= 500) console.error('[api]', msg)
-      send(res, status, { error: status >= 500 ? 'Upstream data source unavailable' : msg })
+      // a missing-credentials message is safe to show (it names variables, never values) and tells the admin what to fix
+      const notConfigured = /^IOsense credentials are not configured/.test(msg)
+      send(res, notConfigured ? 503 : status, { error: notConfigured ? msg : status >= 500 ? 'Upstream data source unavailable' : msg })
     }
   }
 }

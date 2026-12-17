@@ -28,11 +28,11 @@ export class IoSense {
   private readonly env: IoSenseEnv
 
   constructor(env: IoSenseEnv) {
-    this.env = env
-    if (!env.username || !env.password) throw new Error('IOSENSE_USERNAME / IOSENSE_PASSWORD missing in frontend/.env')
+    this.env = env // credentials are checked when the first request needs them, so a missing .env never crashes startup
   }
 
   private async connect(force = false): Promise<DeviceAccess> {
+    if (!this.env.username || !this.env.password) throw new Error('IOsense credentials are not configured on the server (IOSENSE_USERNAME / IOSENSE_PASSWORD)')
     if (!force && this.da && Date.now() - this.loggedAt < RELOGIN_MS) return this.da
     if (this.pending) return this.pending
     this.pending = (async () => {
