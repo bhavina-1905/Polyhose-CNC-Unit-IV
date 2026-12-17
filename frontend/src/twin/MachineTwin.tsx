@@ -52,8 +52,8 @@ function Rig({ home, target, zoom, onZoom, resetN }: { home: Vec; target: Vec; z
 export function MachineTwin({ type, name, live, height = 460, onActivate, wide = false }: { type: MachineType; name: string; live?: LiveMachine; height?: number | string; onActivate?: () => void; wide?: boolean }) {
   const [zoom, setZoom] = useState(1)
   const [resetN, setResetN] = useState(0)
-  const home = useMemo<Vec>(() => (wide ? [4.6, 3.0, 5.6] : [3.9, 2.9, 5.0]), [wide])
-  const target = useMemo<Vec>(() => [type === 'SH' ? -0.4 : -0.1, 1.2, 0], [type])
+  const home = useMemo<Vec>(() => (type === 'SH' ? (wide ? [3.5, 2.3, 4.9] : [3.3, 2.2, 4.5]) : wide ? [4.6, 3.0, 5.6] : [3.9, 2.9, 5.0]), [wide, type])
+  const target = useMemo<Vec>(() => (type === 'SH' ? [0, 0.78, 0] : [-0.1, 1.2, 0]), [type])
   const onZoom = (z: number) => setZoom((cur) => (Math.abs(cur - z) / cur > 0.01 ? Math.min(ZMAX, Math.max(ZMIN, z)) : cur))
 
   return (
@@ -64,7 +64,7 @@ export function MachineTwin({ type, name, live, height = 460, onActivate, wide =
         <hemisphereLight args={['#dfeee4', '#18211c', 0.9]} />
         <directionalLight position={[4, 7, 5]} intensity={1.6} castShadow shadow-mapSize={[1024, 1024]} />
         <directionalLight position={[-5, 3, -4]} intensity={0.4} color="#9fd3b5" />
-        <group position={[type === 'SH' ? 0.6 : 0, 0, 0]}>
+        <group position={[type === 'SH' ? -0.73 : 0, 0, 0]}>
           <MachineModel type={type} live={live} onActivate={onActivate} />
         </group>
         <ContactShadows position={[0, 0.001, 0]} opacity={0.55} scale={14} blur={2.6} far={4} />

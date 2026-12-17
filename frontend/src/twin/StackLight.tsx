@@ -60,10 +60,10 @@ function LampSegment({ lamp, on, state }: { lamp: (typeof LAMPS)[number]; on: bo
   )
 }
 
-export function StackLight({ state, position }: { state: LiveState; position: [number, number, number] }) {
+export function StackLight({ state, position, scale = 1 }: { state: LiveState; position: [number, number, number]; scale?: number }) {
   const active = activeLamp(state)
   return (
-    <group position={position}>
+    <group position={position} scale={scale}>
       <mesh position={[0, 0.02, 0]}><cylinderGeometry args={[0.1, 0.12, 0.04, 20]} /><meshStandardMaterial color="#1b221e" metalness={0.5} roughness={0.5} /></mesh>
       <mesh position={[0, 0.27, 0]}><cylinderGeometry args={[0.022, 0.022, 0.5, 12]} /><meshStandardMaterial color="#7c8780" metalness={0.8} roughness={0.35} /></mesh>
       {LAMPS.map((l) => <LampSegment key={l.id} lamp={l} on={active === l.id} state={state} />)}

@@ -14,7 +14,7 @@
 .topbar nav a.on { background: var(--brand); color: #fff; }
 
 /* universal search */
-.search { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 38px; flex: 0 1 380px; min-width: 150px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); }
+.search { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 38px; flex: 0 1 230px; min-width: 130px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); }
 .search:focus-within { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-100); }
 .search input { flex: 1; border: 0; outline: 0; padding: 0; background: transparent; min-width: 0; color: var(--ink); }
 .search input:focus { outline: 0; }
@@ -182,3 +182,7 @@
 .login { display: grid; place-items: center; min-height: calc(100vh - var(--topbar-h) - 60px); }
 .login-card { width: min(400px, 92vw); padding: 30px 28px; display: grid; gap: 20px; }
 .login-card img { justify-self: start; }
+
+.topbar > .btn { flex: none; white-space: nowrap; padding: 8px 12px; }
+/* keep the full date range readable: drop the "Duration:" word before cropping the dates */
+@media (max-width: 1560px) { .rp-dur { display: none; } }

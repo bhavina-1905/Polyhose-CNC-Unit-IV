@@ -11,7 +11,8 @@ const browser = await chromium.launch({
   executablePath: join(base, dir, 'chrome-linux64/chrome'),
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'],
 })
-const page = await browser.newPage({ viewport: { width: +w, height: +h } })
+const ctx = await browser.newContext({ viewport: { width: +w, height: +h }, storageState: existsSync('e2e/.auth.json') ? 'e2e/.auth.json' : undefined })
+const page = await ctx.newPage()
 const problems = []
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${m.type()}: ${m.text().slice(0, 300)}`) })
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message.slice(0, 300)}`))

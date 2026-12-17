@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
 import type { Group, Mesh } from 'three'
 import type { LiveMachine, LiveState, MachineType } from '../../shared/types.ts'
+import { JobberModel } from './JobberModel.tsx'
 import { StackLight } from './StackLight.tsx'
 
 interface Props {
@@ -17,7 +18,7 @@ const BRAND = '#125629'
 
 /**
  * Stylised models (not CAD): CT = CNC turning centre with turret and tailstock;
- * SH = bar-fed lathe (LNS Fedek J300 Jobber Elite class) with bar feeder and gang tooling.
+ * SH = Jobber Elite J 300 LM, drawn from the brochure (see JobberModel.tsx).
  * The signal tower on the roof shows live status.
  */
 export function MachineModel({ type, live, onActivate }: Props) {
@@ -35,6 +36,8 @@ export function MachineModel({ type, live, onActivate }: Props) {
     }
     if (turret.current && running) turret.current.rotation.x += dt * 0.3
   })
+
+  if (type === 'SH') return <JobberModel live={live} onActivate={onActivate} />
 
   return (
     <group onClick={(e) => { if (e.delta < 6) onActivate?.() }}

@@ -45,7 +45,7 @@ function build(q: string, machines: Machine[], live: Map<string, LiveMachine>, c
     let s = m ? (mc.type === m[1].toUpperCase() && mc.number === Number(m[2]) ? 100 : 0) : 0
     s = Math.max(s, score(qn, mc.name), score(qn, mc.id))
     if (!s && qn.length >= 3 && l && l.state !== 'offline') s = Math.max(score(qn, STATE_LABEL[l.state]) - 30, 0)
-    if (s) out.push({ group: 'Machines', label: mc.name, sub: `${mc.type === 'CT' ? 'CNC turning centre' : 'LNS Fedek J300 Jobber Elite'} · ${l ? STATE_LABEL[l.state] : 'No data'}${l?.program ? ` · O${l.program}` : ''}`, href: withSelection(`/machine/${mc.id}`, sel), state: l?.state ?? 'offline', score: s })
+    if (s) out.push({ group: 'Machines', label: mc.name, sub: `${mc.type === 'CT' ? 'CNC turning centre' : 'Jobber Elite J 300 LM'} · ${l ? STATE_LABEL[l.state] : 'No data'}${l?.program ? ` · O${l.program}` : ''}`, href: withSelection(`/machine/${mc.id}`, sel), state: l?.state ?? 'offline', score: s })
   }
   // products (O-numbers): running now, or configured
   const progs = new Map<string, string[]>()

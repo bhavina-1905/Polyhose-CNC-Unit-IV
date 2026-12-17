@@ -7,7 +7,7 @@ const ORDER: LiveState[] = ['running', 'hold', 'alarm', 'stopped', 'offline']
 
 export const TYPE_INFO: Record<MachineType, { title: string; model: string; blurb: string }> = {
   CT: { title: 'CT', model: 'CNC turning centre', blurb: 'Several machines per product' },
-  SH: { title: 'SH', model: 'LNS Fedek J300 Jobber Elite', blurb: 'Bar in, finished part out' },
+  SH: { title: 'SH', model: 'Jobber Elite J 300 LM', blurb: 'Bar in, finished part out' },
 }
 
 export function TwinPanel({ type, machines, live, featured, onOpen, open }: {

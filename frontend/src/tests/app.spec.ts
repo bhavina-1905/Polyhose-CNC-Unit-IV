@@ -55,7 +55,7 @@ test.describe('Polyhose Unit IV app (real IOsense data)', () => {
     const tiles = page.locator('.ctiles')
     await expect(tiles.getByRole('heading', { name: 'Availability' })).toBeVisible({ timeout: 90_000 })
     await expect(page.locator('.twin-card canvas')).toHaveCount(2, { timeout: 60_000 })
-    await expect(page.getByText(/LNS Fedek J300 Jobber Elite/)).toBeVisible()
+    await expect(page.getByText(/Jobber Elite J 300 LM/)).toBeVisible()
     // everything fits the first screen (1440x900): no scrolling needed
     for (const sel of ['.ctiles', '.twin-grid']) {
       const box = await page.locator(sel).boundingBox()
